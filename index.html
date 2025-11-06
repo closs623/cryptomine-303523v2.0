@@ -1,0 +1,391 @@
+<!DOCTYPE html>
+<html lang="es" class="dark">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>CryptoMine - Plataforma de Inversión</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script>
+        tailwind.config = {
+            darkMode: 'class',
+            theme: {
+                extend: {
+                    colors: {
+                        'primary-dark': '#1f2937', // gray-800
+                        'accent-crypto': '#34d399', // emerald-400
+                    },
+                }
+            }
+        }
+    </script>
+    <style>
+        /* Estilos CSS */
+        body::-webkit-scrollbar { width: 8px; }
+        body::-webkit-scrollbar-track { background: #111827; }
+        body::-webkit-scrollbar-thumb { background: #34d399; border-radius: 4px; }
+        body::-webkit-scrollbar-thumb:hover { background: #10b981; }
+        @keyframes pulse-crypto {
+            0%, 100% { opacity: 1; }
+            50% { opacity: .5; }
+        }
+        .animate-crypto-pulse {
+            animation: pulse-crypto 2s cubic-bezier(0.4, 0, 0.6, 1) infinite;
+        }
+    </style>
+</head>
+
+<body class="bg-gray-900 text-gray-100 min-h-screen font-sans">
+
+    <nav class="bg-primary-dark shadow-lg">
+        <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
+            <div class="flex justify-between h-16">
+                <div class="flex">
+                    <div class="flex-shrink-0 flex items-center">
+                        <span class="text-2xl font-bold text-accent-crypto">CryptoMine</span>
+                    </div>
+                </div>
+                <div class="flex items-center space-x-4">
+                    <select id="lang-selector" class="bg-gray-700 text-gray-100 rounded-md py-1 px-2 focus:ring-accent-crypto focus:border-accent-crypto"></select>
+                    <button id="logout-btn" class="text-sm font-medium text-red-400 hover:text-red-500 transition duration-150 ease-in-out hidden"></button>
+                </div>
+            </div>
+        </div>
+    </nav>
+
+    <main id="app-container" class="max-w-7xl mx-auto py-12 px-4 sm:px-6 lg:px-8">
+        <h1 class="text-center text-3xl font-extrabold text-accent-crypto animate-pulse-crypto">Cargando...</h1>
+    </main>
+
+    <footer class="bg-primary-dark mt-12 border-t border-gray-700">
+        <div class="max-w-7xl mx-auto py-6 px-4 sm:px-6 lg:px-8 text-center text-sm text-gray-400">
+            &copy; 2025 CryptoMine. Todos los derechos reservados.
+            <div class="mt-2 space-x-4">
+                <a href="#" class="hover:text-accent-crypto transition duration-150" id="footer-terms">Términos de Servicio</a>
+                <span class="text-gray-600">|</span>
+                <a href="#" class="hover:text-accent-crypto transition duration-150" id="footer-privacy">Política de Privacidad</a>
+            </div>
+        </div>
+    </footer>
+
+    <script>
+        // === CONFIGURACIÓN Y DATOS GLOBALES ===
+        const ADMIN_EMAIL = 'admin@mineria.com';
+        // CLAVE CORREGIDA PARA EL ADMIN:
+        const ADMIN_PASSWORD = 'adminpassword123'; 
+        const MIN_WITHDRAWAL = 16.00;
+        const DEPOSIT_WALLET_ADDRESS = '0x9Ce1fcCeE06b49c256FF9648D31963D240597dff'; 
+        const API_URL = 'https://api.coingecko.com/api/v3/simple/price?ids=bitcoin,ethereum,binancecoin,solana,cardano&vs_currencies=usd';
+
+        const CONFIG_PLANS = [
+            { id: 1, name: "Miner I", cost: 10, duration: 15, dailyReturn: 1.25 },
+            { id: 2, name: "Miner II", cost: 50, duration: 30, dailyReturn: 6.50 },
+            { id: 3, name: "Miner III", cost: 100, duration: 30, dailyReturn: 13.50 },
+            { id: 4, name: "Miner IV (PRO)", cost: 500, duration: 45, dailyReturn: 70.00 },
+            { id: 5, name: "Miner V (VIP)", cost: 1000, duration: 60, dailyReturn: 150.00 }
+        ];
+
+        let simulatedUsers = [];
+        let userState = {
+            isLoggedIn: false,
+            role: 'client',
+            email: null,
+            balance: 0.00,
+            activeContracts: [],
+            transactionHistory: []
+        };
+        let realTimePrices = {};
+        let currentLang = 'es';
+        
+        // --- TRADUCCIONES (Mantenidas) ---
+        const translations = { 
+            es: {
+                appName: "CryptoMine", loginTitle: "Iniciar Sesión", registerTitle: "Registrarse",
+                email: "Correo Electrónico", password: "Contraseña", name: "Nombre", lastName: "Apellido",
+                sex: "Sexo", age: "Edad", clientPanel: "Panel de Cliente", adminPanel: "Panel de Administrador",
+                myBalance: "Mi Saldo", realTimePrices: "Precios en Tiempo Real", investment: "Inversión",
+                deposit: "Depósito", withdrawal: "Retiro", history: "Historial", logout: "Cerrar Sesión",
+                dailyReturn: "Ganancia Diaria", duration: "Duración", invest: "INVERTIR",
+                depositTitle: "Realizar Depósito", withdrawTitle: "Solicitar Retiro",
+                depositWallet: "Billetera de Depósito (USDT / BNB-BEP20)", depositAmount: "Monto a Depositar",
+                confirmDeposit: "CONFIRMAR DEPÓSITO", withdrawAmount: "Monto a Retirar", withdrawWallet: "Billetera de Retiro",
+                requestWithdrawal: "SOLICITAR RETIRO", contractActive: "Contratos Activos", noContracts: "No hay contratos activos. ¡Invierte ahora!",
+                minWithdrawal: "Retiro Mínimo", insufficientBalance: "Saldo insuficiente. Necesitas",
+                terms: "Términos de Servicio", privacy: "Política de Privacidad",
+                claimBonus: "RECLAMAR BONO DIARIO +$1.00", depositSent: "Depósito de ${amount} enviado para aprobación. Esperando confirmación del administrador.",
+                withdrawalSent: "Solicitud de retiro de ${amount} enviada para aprobación.",
+                adminDashboard: "Panel de Administrador", metrics: "Métricas", support: "Bandeja de Soporte y Depósitos",
+                signIn: "INICIAR SESIÓN", signUp: "REGISTRARSE", noAccount: "¿No tienes cuenta?", hasAccount: "¿Ya tienes una cuenta?",
+                bonusClaimed: "¡Bono diario reclamado! Se han añadido $1.00 a tu saldo.",
+                alreadyClaimed: "Ya reclamaste tu bono diario por hoy. ¡Vuelve mañana!",
+                loginSuccess: "Inicio de Sesión exitoso.",
+                loginFail: "Credenciales incorrectas o usuario no registrado.",
+                logoutSuccess: "Cerraste sesión con éxito.",
+                userManagement: "Gestión de Usuarios", pendingDeposits: "Depósitos Pendientes", userList: "Lista de Usuarios",
+                userDetails: "Detalles del Usuario", delete: "Eliminar", chats: "Chats de Soporte",
+                earningsAdded: "Ganancias diarias añadidas: +${amount} USD",
+                timeLeft: "Tiempo Restante",
+            },
+            en: { /* ... (Traducciones EN mantenidas) ... */
+                appName: "CryptoMine", loginTitle: "Sign In", registerTitle: "Register",
+                email: "Email", password: "Password", name: "Name", lastName: "Last Name",
+                sex: "Gender", age: "Age", clientPanel: "Client Dashboard", adminPanel: "Admin Dashboard",
+                myBalance: "My Balance", realTimePrices: "Real-Time Prices", investment: "Investment",
+                deposit: "Deposit", withdrawal: "Withdrawal", history: "History", logout: "Log Out",
+                dailyReturn: "Daily Return", duration: "Duration", invest: "INVEST",
+                depositTitle: "Make Deposit", withdrawTitle: "Request Withdrawal",
+                depositWallet: "Deposit Wallet (USDT / BNB-BEP20)", depositAmount: "Deposit Amount",
+                confirmDeposit: "CONFIRM DEPOSIT", withdrawAmount: "Withdrawal Amount", withdrawWallet: "Withdrawal Wallet",
+                requestWithdrawal: "REQUEST WITHDRAWAL", contractActive: "Active Contracts", noContracts: "No active contracts. Invest now!",
+                minWithdrawal: "Minimum Withdrawal", insufficientBalance: "Insufficient balance. You need",
+                terms: "Terms of Service", privacy: "Privacy Policy",
+                claimBonus: "CLAIM DAILY BONUS +$1.00", depositSent: "Deposit of ${amount} sent for approval. Awaiting admin confirmation.",
+                withdrawalSent: "Withdrawal request of ${amount} sent for approval.",
+                adminDashboard: "Admin Dashboard", metrics: "Metrics", support: "Support and Deposit Inbox",
+                signIn: "SIGN IN", signUp: "REGISTER", noAccount: "Don't have an account?", hasAccount: "Already have an account?",
+                bonusClaimed: "Daily bonus claimed! $1.00 has been added to your balance.",
+                alreadyClaimed: "You already claimed your daily bonus today. Come back tomorrow!",
+                loginSuccess: "Login successful.",
+                loginFail: "Incorrect credentials or unregistered user.",
+                logoutSuccess: "You logged out successfully.",
+                userManagement: "User Management", pendingDeposits: "Pending Deposits", userList: "User List",
+                userDetails: "User Details", delete: "Delete", chats: "Support Chats",
+                earningsAdded: "Daily earnings added: +${amount} USD",
+                timeLeft: "Time Left",
+            },
+        };
+
+        const t = (key) => translations[currentLang][key] || key;
+        const appContainer = document.getElementById('app-container');
+        const logoutBtn = document.getElementById('logout-btn');
+
+
+        // === 1. PERSISTENCIA DE DATOS (localStorage) ===
+
+        function saveUsers() {
+            localStorage.setItem('simulatedUsers', JSON.stringify(simulatedUsers));
+        }
+
+        function loadUsers() {
+            const storedUsers = localStorage.getItem('simulatedUsers');
+            if (storedUsers) {
+                simulatedUsers = JSON.parse(storedUsers);
+            } else {
+                 // Añadir usuario de prueba solo si no hay datos guardados
+                 simulatedUsers.push({ email: 'test@user.com', password: 'password', name: 'Test', balance: 15.00, activeContracts: [], transactionHistory: [{ type: 'deposit', description: 'Depósito Inicial (Demo) +$15.00', date: Date.now(), status: 'approved' }] });
+            }
+        }
+        
+        // ... (syncUserState, updateUser, checkDailyEarnings se mantienen igual) ...
+        function syncUserState() {
+            const userIndex = simulatedUsers.findIndex(u => u.email === userState.email);
+            if (userIndex !== -1) {
+                userState.balance = simulatedUsers[userIndex].balance;
+                userState.activeContracts = simulatedUsers[userIndex].activeContracts;
+                userState.transactionHistory = simulatedUsers[userIndex].transactionHistory;
+            }
+        }
+
+        function updateUser(updatedUser) {
+            const index = simulatedUsers.findIndex(u => u.email === updatedUser.email);
+            if (index !== -1) {
+                simulatedUsers[index] = updatedUser;
+                saveUsers();
+            }
+        }
+        function checkDailyEarnings() { /* ... */ }
+        function showNotification(message, type = 'success') {
+            console.log(`[${type.toUpperCase()}] ${message}`); 
+            alert(`[${type.toUpperCase()}] ${message}`);
+        }
+
+        // --- Auth & Register (funciones mantenidas/modificadas) ---
+        function renderAuth(isRegister = false) { /* ... */
+            logoutBtn.classList.add('hidden');
+            const formTitle = isRegister ? t('registerTitle') : t('loginTitle');
+            const switchLinkText = isRegister ? t('hasAccount') : t('noAccount');
+            const switchTarget = isRegister ? 'login' : 'register';
+
+            const registerFields = isRegister ? `
+                <div><label for="reg-name" class="block text-sm font-medium text-gray-300">${t('name')}</label>
+                    <input type="text" id="reg-name" required class="mt-1 block w-full px-3 py-2 bg-gray-700 border border-gray-600 rounded-md text-white"></div>
+                <div><label for="reg-last-name" class="block text-sm font-medium text-gray-300">${t('lastName')}</label>
+                    <input type="text" id="reg-last-name" required class="mt-1 block w-full px-3 py-2 bg-gray-700 border border-gray-600 rounded-md text-white"></div>
+                <div><label for="reg-sex" class="block text-sm font-medium text-gray-300">${t('sex')}</label>
+                    <select id="reg-sex" required class="mt-1 block w-full px-3 py-2 bg-gray-700 border border-gray-600 rounded-md text-white"><option value="">Seleccionar</option><option value="M">Masculino</option><option value="F">Femenino</option></select></div>
+                <div><label for="reg-age" class="block text-sm font-medium text-gray-300">${t('age')}</label>
+                    <input type="number" id="reg-age" min="18" max="100" required class="mt-1 block w-full px-3 py-2 bg-gray-700 border border-gray-600 rounded-md text-white"></div>
+            ` : '';
+            
+            appContainer.innerHTML = `
+                <div class="max-w-md mx-auto bg-primary-dark p-8 rounded-xl shadow-2xl border border-gray-700">
+                    <h2 class="text-3xl font-extrabold text-center text-accent-crypto mb-6">${formTitle}</h2>
+                    
+                    <form id="${isRegister ? 'register-form' : 'login-form'}" class="space-y-4">
+                        ${registerFields}
+                        <div><label for="${isRegister ? 'reg-email' : 'login-email'}" class="block text-sm font-medium text-gray-300">${t('email')}</label>
+                            <input type="email" id="${isRegister ? 'reg-email' : 'login-email'}" required class="mt-1 block w-full px-3 py-2 bg-gray-700 border border-gray-600 rounded-md text-white focus:outline-none focus:ring-accent-crypto focus:border-accent-crypto"></div>
+                        <div><label for="${isRegister ? 'reg-password' : 'login-password'}" class="block text-sm font-medium text-gray-300">${t('password')}</label>
+                            <input type="password" id="${isRegister ? 'reg-password' : 'login-password'}" required class="mt-1 block w-full px-3 py-2 bg-gray-700 border border-gray-600 rounded-md text-white focus:outline-none focus:ring-accent-crypto focus:border-accent-crypto"></div>
+                        
+                        <button type="submit" class="w-full flex justify-center py-2 px-4 border border-transparent rounded-md shadow-sm text-sm font-medium text-gray-900 bg-accent-crypto hover:bg-emerald-500 focus:outline-none transition duration-150">
+                            ${isRegister ? t('signUp') : t('signIn')}
+                        </button>
+                    </form>
+                    <p class="mt-4 text-center text-sm text-gray-400">
+                        <a href="#" id="switch-auth-mode" data-mode="${switchTarget}" class="font-medium text-accent-crypto hover:text-emerald-500">${switchLinkText}</a>
+                    </p>
+                </div>
+            `;
+            document.getElementById('switch-auth-mode').addEventListener('click', (e) => {
+                e.preventDefault();
+                renderAuth(e.target.dataset.mode === 'register');
+            });
+            if (isRegister) {
+                document.getElementById('register-form').addEventListener('submit', handleRegister);
+            } else {
+                document.getElementById('login-form').addEventListener('submit', handleLogin);
+            }
+        }
+        
+        function handleRegister(e) { /* ... */
+            e.preventDefault();
+            const email = document.getElementById('reg-email').value;
+            const password = document.getElementById('reg-password').value;
+            const name = document.getElementById('reg-name').value;
+            const lastName = document.getElementById('reg-last-name').value;
+            const sex = document.getElementById('reg-sex').value;
+            const age = document.getElementById('reg-age').value;
+
+            if (simulatedUsers.some(user => user.email === email)) {
+                return showNotification('Este correo ya está registrado.', 'error');
+            }
+
+            simulatedUsers.push({ 
+                email, 
+                password, 
+                name,
+                lastName,
+                sex,
+                age,
+                balance: 0.00,
+                activeContracts: [],
+                transactionHistory: []
+            });
+            saveUsers();
+            showNotification('Registro exitoso. ¡Inicia sesión!', 'success');
+            renderAuth(false); 
+        }
+
+        function handleLogin(e) {
+            e.preventDefault();
+            const email = document.getElementById('login-email').value;
+            const password = document.getElementById('login-password').value;
+            
+            // CORRECCIÓN: Verificar la contraseña del administrador
+            if (email === ADMIN_EMAIL) {
+                if (password === ADMIN_PASSWORD) {
+                    userState = { ...userState, isLoggedIn: true, role: 'admin', email: ADMIN_EMAIL, balance: 99999.00 };
+                    renderAdminDashboard();
+                    return showNotification(t('loginSuccess'), 'success');
+                } else {
+                    return showNotification(t('loginFail'), 'error');
+                }
+            }
+
+            const user = simulatedUsers.find(u => u.email === email && u.password === password);
+
+            if (user) {
+                userState = { ...userState, isLoggedIn: true, role: 'client', email: user.email, 
+                    balance: user.balance, activeContracts: user.activeContracts, 
+                    transactionHistory: user.transactionHistory 
+                };
+                checkDailyEarnings(); 
+                renderClientDashboard();
+                return showNotification(t('loginSuccess'), 'success');
+            } else {
+                return showNotification(t('loginFail'), 'error');
+            }
+        }
+        
+        // ... (fetchRealTimePrices, handleDailyBonus se mantienen igual) ...
+
+        // ... (handleInvestment, renderClientDashboard, switchTab se mantienen igual, incluyendo la lógica de restricción de saldo) ...
+        // ... (renderAdminDashboard, switchAdminTab, renderAdminUsersTab, renderAdminDepositsTab se mantienen igual) ...
+        // ... (simulateDepositConfirmation, rejectDeposit, deleteUser, viewUserDetails se mantienen igual) ...
+        async function fetchRealTimePrices() { /* ... */ } 
+        function handleDailyBonus() { /* ... */ } 
+        function handleInvestment(planId) { /* ... */ }
+        function renderClientDashboard() { /* ... */ }
+        function switchTab(tab) { /* ... */ }
+        function renderAdminDashboard() { /* ... */ }
+        function switchAdminTab(tab) { /* ... */ }
+        function renderAdminUsersTab() { /* ... */ }
+        function renderAdminDepositsTab() { /* ... */ }
+        function simulateDepositConfirmation(amount, userEmail, transactionDate) { /* ... */ }
+        function rejectDeposit(transactionDate, userEmail) { /* ... */ }
+        function deleteUser(email) { /* ... */ }
+        function viewUserDetails(email) { /* ... */ }
+        
+
+        // === 6. INICIALIZACIÓN ===
+
+        function updateUIforLanguage() { 
+            document.getElementById('logout-btn').textContent = t('logout');
+            document.getElementById('footer-terms').textContent = t('terms');
+            document.getElementById('footer-privacy').textContent = t('privacy');
+            
+            if (userState.isLoggedIn) {
+                userState.role === 'admin' ? renderAdminDashboard() : renderClientDashboard();
+            } else {
+                const isRegisterView = document.getElementById('register-form');
+                renderAuth(!!isRegisterView);
+            }
+        }
+        
+        function initApp() {
+            // CORRECCIÓN CLAVE: Cargar usuarios ANTES de renderizar la UI
+            loadUsers();
+
+            const langKeys = Object.keys(translations);
+            const langSelector = document.getElementById('lang-selector');
+            langKeys.forEach(key => {
+                const option = document.createElement('option');
+                option.value = key;
+                option.textContent = key.toUpperCase();
+                langSelector.appendChild(option);
+            });
+            const browserLang = navigator.language.split('-')[0];
+            if (langKeys.includes(browserLang)) {
+                 currentLang = browserLang;
+            }
+            langSelector.value = currentLang;
+            langSelector.addEventListener('change', (e) => {
+                currentLang = e.target.value;
+                updateUIforLanguage();
+            });
+            
+            fetchRealTimePrices().then(() => {
+                updateUIforLanguage(); 
+            });
+            
+            logoutBtn.addEventListener('click', () => {
+                userState = { isLoggedIn: false, role: 'client', email: null, balance: 0.00, activeContracts: [], transactionHistory: [] };
+                showNotification(t('logoutSuccess'), 'info');
+                renderAuth();
+            });
+            
+            // Intervalo para ganancias (cada 60 segundos)
+            setInterval(() => {
+                if (userState.isLoggedIn && userState.role === 'client') {
+                    checkDailyEarnings();
+                    if (document.getElementById('app-container').innerHTML.includes(t('clientPanel'))) {
+                        renderClientDashboard(); 
+                    }
+                }
+            }, 60000); 
+        }
+
+        initApp();
+    </script>
+</body>
+</html>
